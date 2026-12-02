@@ -1,0 +1,29 @@
+# Audits each cask and test-installs it on a real Mac. Free: GitHub's hosted runners cost nothing for public repos.
+name: Test casks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tap this checkout
+        run: |
+          mkdir -p "$(brew --repository)/Library/Taps/atlara"
+          ln -s "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/atlara/homebrew-tap"
+      - name: Style and audit
+        run: |
+          brew style --cask atlara/tap/atlara-code
+          brew audit --cask --online atlara/tap/atlara-code
+      - name: Install, check the command, uninstall
+        run: |
+          brew install --cask atlara/tap/atlara-code
+          test -d "/Applications/Atlara Code.app"
+          command -v atlara-code
+          atlara-code --version
+          brew uninstall --cask atlara/tap/atlara-code
