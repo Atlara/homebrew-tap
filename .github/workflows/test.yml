@@ -10,9 +10,20 @@ on:
 jobs:
   test:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cask: atlara-code
+            app: Atlara Code.app
+            check: atlara-code --version
+          - cask: atlara
+            app: Atlara.app
+            check: test -x /Applications/Atlara.app/Contents/MacOS/atlara
     env:
       # The online audit calls GitHub's API; anonymous calls from shared runners hit the rate limit.
       HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+      CASK: atlara/tap/${{ matrix.cask }}
     steps:
       - uses: actions/checkout@v4
       - name: Tap this checkout
@@ -20,16 +31,19 @@ jobs:
           mkdir -p "$(brew --repository)/Library/Taps/atlara"
           ln -s "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/atlara/homebrew-tap"
           # Homebrew 6 loads non-official casks only once trusted. Users trust it by installing the full name
-          # (brew install --cask atlara/tap/atlara-code); the audit below runs before any install, so trust it here.
-          brew trust --cask atlara/tap/atlara-code
+          # (brew install --cask atlara/tap/<cask>); the audit below runs before any install, so trust it here.
+          brew trust --cask "$CASK"
       - name: Style and audit
         run: |
-          brew style --cask atlara/tap/atlara-code
-          brew audit --cask --online atlara/tap/atlara-code
-      - name: Install, check the command, uninstall
+          brew style --cask "$CASK"
+          brew audit --cask --online "$CASK"
+      - name: Install, check, uninstall
+        env:
+          APP: ${{ matrix.app }}
+          CHECK: ${{ matrix.check }}
         run: |
-          brew install --cask atlara/tap/atlara-code
-          test -d "/Applications/Atlara Code.app"
-          command -v atlara-code
-          atlara-code --version
-          brew uninstall --cask atlara/tap/atlara-code
+          brew install --cask "$CASK"
+          test -d "/Applications/$APP"
+          bash -c "$CHECK"
+          brew uninstall --cask "$CASK"
+          test ! -d "/Applications/$APP"

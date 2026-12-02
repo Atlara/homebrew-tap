@@ -1,7 +1,7 @@
-# Keeps Casks/atlara-code.rb on Atlara Code's latest release. Runs hourly and when Atlara/atlara-code's release.yml
-# starts it (with the HOMEBREW_TAP_TOKEN secret there). Needs no secret of its own: it reads the public release and
-# pushes to this repo with its own token. GitHub's hosted runners are free for public repos.
-name: Bump Atlara Code
+# Keeps the casks on the latest releases. Runs hourly; Atlara/atlara-code's release.yml also starts it (with the
+# HOMEBREW_TAP_TOKEN secret there). Needs no secret of its own: it reads public release data and pushes to this repo
+# with its own token. GitHub's hosted runners are free for public repos.
+name: Bump casks
 
 on:
   schedule:
@@ -13,15 +13,14 @@ permissions:
   actions: write # start the cask test (a push made with this token starts no workflow by itself)
 
 concurrency:
-  group: bump-atlara-code
+  group: bump-casks
 
 jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Update the cask if a newer release is out
-        id: bump
+      - name: Atlara Code, from its GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -38,14 +37,33 @@ jobs:
           digest="$(jq -r '.assets[] | select(.name == "atlara-code-desktop-mac-arm64.dmg") | .digest // empty' <<<"$release")"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "The Mac dmg or its checksum is not on the release yet; next run will retry."; exit 0; }
           sed -i -e "s/^  version \".*\"$/  version \"$version\"/" -e "s/^  sha256 \".*\"$/  sha256 \"${digest#sha256:}\"/" "$cask"
-          git diff --stat
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "atlara-code $version"
-          git push
-          echo "bumped=true" >> "$GITHUB_OUTPUT"
-      - name: Test the new cask on a Mac
-        if: steps.bump.outputs.bumped == 'true'
+          git add "$cask"
+          echo "BUMPED_CODE=atlara-code $version" >> "$GITHUB_ENV"
+      - name: Atlara app, from the app's own Mac update feed
+        run: |
+          set -euo pipefail
+          cask=Casks/atlara.rb
+          version="$(curl -fsS https://cloud.atlara.ai/downloads/latest-darwin-aarch64.json | jq -r .version)"
+          current="$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask")"
+          echo "latest=$version cask=$current"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a plain version; nothing to do."; exit 0; }
+          [ "$version" = "$current" ] && { echo "Up to date."; exit 0; }
+          [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$version" ] || { echo "Older than the cask; nothing to do."; exit 0; }
+          # The feed carries no checksum, so hash the versioned package itself. Not uploaded yet: retry next hour.
+          pkg="$RUNNER_TEMP/atlara.pkg"
+          curl -fsSL -o "$pkg" "https://cloud.atlara.ai/downloads/Atlara_${version}_aarch64.pkg" || { echo "Package not downloadable yet; next run will retry."; exit 0; }
+          sha="$(sha256sum "$pkg" | cut -d' ' -f1)"
+          sed -i -e "s/^  version \".*\"$/  version \"$version\"/" -e "s/^  sha256 \".*\"$/  sha256 \"$sha\"/" "$cask"
+          git add "$cask"
+          echo "BUMPED_APP=atlara $version" >> "$GITHUB_ENV"
+      - name: Commit, then test on a Mac
+        if: env.BUMPED_CODE != '' || env.BUMPED_APP != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run test.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: |
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Bump $(echo "$BUMPED_CODE $BUMPED_APP" | xargs)"
+          git push
+          gh workflow run test.yml --repo "$GITHUB_REPOSITORY" --ref main
