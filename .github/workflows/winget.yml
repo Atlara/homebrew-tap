@@ -1,0 +1,66 @@
+# Keeps Atlara's winget packages (microsoft/winget-pkgs) current: once a week it opens one update PR per package
+# whose newer version is not there yet. Weekly, not per release, because the Atlara app ships several builds a week
+# and updates itself after install; winget only needs to hand new users a recent installer.
+#
+# Lives in this public repo so the runs are free. Needs the WINGET_TOKEN secret: a classic GitHub token of the
+# account that submits (public_repo scope); Komac opens the PR from that account's winget-pkgs fork.
+# Does nothing for a package until its first manifest has been merged into winget-pkgs.
+name: Update winget
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget
+
+env:
+  KOMAC_VERSION: 2.17.2
+
+jobs:
+  winget:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Komac
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tarball="komac-${KOMAC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          gh release download "v${KOMAC_VERSION}" -R russellbanks/Komac -p "$tarball" -p SHA256SUMS
+          grep " ${tarball}\$" SHA256SUMS | sha256sum -c -
+          mkdir komac && tar -xzf "$tarball" -C komac
+          install "$(find komac -type f -name komac | head -n 1)" /usr/local/bin/komac
+          komac --version
+      - name: Submit updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$WINGET_TOKEN" ] || { echo "WINGET_TOKEN is not set; nothing to do."; exit 0; }
+
+          update() { # id, version, installer url
+            local id="$1" version="$2" url="$3" dir
+            dir="manifests/a/${id/.//}"
+            echo "== $id $version"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a plain version; skipped."; return; }
+            gh api "repos/microsoft/winget-pkgs/contents/$dir" --silent 2>/dev/null || { echo "Not in winget-pkgs yet (first submission is manual); skipped."; return; }
+            if gh api "repos/microsoft/winget-pkgs/contents/$dir/$version" --silent 2>/dev/null; then echo "Already there."; return; fi
+            if [ "$(gh pr list -R microsoft/winget-pkgs --state open --search "$id in:title" --json number --jq length)" != 0 ]; then
+              echo "An update PR is already open; skipped."; return
+            fi
+            curl -fsSI "$url" >/dev/null || { echo "Installer not downloadable yet; skipped."; return; }
+            komac update "$id" --version "$version" --urls "$url" --submit --token "$WINGET_TOKEN"
+          }
+
+          app="$(curl -fsS https://cloud.atlara.ai/downloads/latest.json | jq -r .version)"
+          update Atlara.Atlara "$app" "https://cloud.atlara.ai/downloads/Atlara_${app}_x64-setup.exe"
+
+          code="$(gh api repos/Atlara/atlara-code/releases/latest --jq .tag_name | sed 's/^v//')"
+          update Atlara.AtlaraCode "$code" "https://github.com/Atlara/atlara-code/releases/download/v${code}/atlara-code-desktop-win-x64.exe"
