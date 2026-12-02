@@ -14,7 +14,7 @@ cask "atlara-code" do
   end
 
   depends_on arch: :arm64
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "Atlara Code.app"
   binary "#{appdir}/Atlara Code.app/Contents/Resources/opencode-cli", target: "atlara-code"

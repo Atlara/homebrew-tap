@@ -1,0 +1,51 @@
+# Keeps Casks/atlara-code.rb on Atlara Code's latest release. Runs hourly and when Atlara/atlara-code's release.yml
+# starts it (with the HOMEBREW_TAP_TOKEN secret there). Needs no secret of its own: it reads the public release and
+# pushes to this repo with its own token. GitHub's hosted runners are free for public repos.
+name: Bump Atlara Code
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write # commit the bump
+  actions: write # start the cask test (a push made with this token starts no workflow by itself)
+
+concurrency:
+  group: bump-atlara-code
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the cask if a newer release is out
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cask=Casks/atlara-code.rb
+          release="$(gh api repos/Atlara/atlara-code/releases/latest)"
+          version="$(jq -r .tag_name <<<"$release" | sed 's/^v//')"
+          current="$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask")"
+          echo "latest=$version cask=$current"
+          # Plain versions only, and never backwards.
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a plain version; nothing to do."; exit 0; }
+          [ "$version" = "$current" ] && { echo "Up to date."; exit 0; }
+          [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$version" ] || { echo "Older than the cask; nothing to do."; exit 0; }
+          digest="$(jq -r '.assets[] | select(.name == "atlara-code-desktop-mac-arm64.dmg") | .digest // empty' <<<"$release")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "The Mac dmg or its checksum is not on the release yet; next run will retry."; exit 0; }
+          sed -i -e "s/^  version \".*\"$/  version \"$version\"/" -e "s/^  sha256 \".*\"$/  sha256 \"${digest#sha256:}\"/" "$cask"
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "atlara-code $version"
+          git push
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
+      - name: Test the new cask on a Mac
+        if: steps.bump.outputs.bumped == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run test.yml --repo "$GITHUB_REPOSITORY" --ref main
