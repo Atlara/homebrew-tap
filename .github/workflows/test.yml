@@ -16,6 +16,9 @@ jobs:
         run: |
           mkdir -p "$(brew --repository)/Library/Taps/atlara"
           ln -s "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/atlara/homebrew-tap"
+          # Homebrew 6 loads non-official casks only once trusted. Users trust it by installing the full name
+          # (brew install --cask atlara/tap/atlara-code); the audit below runs before any install, so trust it here.
+          brew trust --cask atlara/tap/atlara-code
       - name: Style and audit
         run: |
           brew style --cask atlara/tap/atlara-code
