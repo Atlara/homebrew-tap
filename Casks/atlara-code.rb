@@ -1,6 +1,6 @@
 cask "atlara-code" do
-  version "0.1.9"
-  sha256 "54ddc0f1a35c7c4192e42172daa485286a1d5533c3b9b572c8ce742ad35ef989"
+  version "0.1.13"
+  sha256 "3d9a1d014b0d0d80c242796e378786fa263a75a81c06631111f4082ec81c9961"
 
   url "https://github.com/Atlara/atlara-code/releases/download/v#{version}/atlara-code-desktop-mac-arm64.dmg",
       verified: "github.com/Atlara/atlara-code/"
