@@ -1,6 +1,6 @@
 cask "atlara" do
-  version "26.12.1403"
-  sha256 "357289f9c45f7c5da426a7964bb77421c989dbef85c8aed2b65a34610b66e57c"
+  version "26.12.1702"
+  sha256 "32ba26d307afc5b9233de1b586a1a75b53364458b7f8b2bc117d6e39fc2e716f"
 
   url "https://cloud.atlara.ai/downloads/Atlara_#{version}_aarch64.pkg"
   name "Atlara"
